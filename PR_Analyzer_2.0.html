@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PR Terminal | 市赚率终端</title>
+    <meta name="theme-color" content="#020617">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        [v-cloak] { display: none; }
+        :root { --bg: #020617; }
+        body { background-color: var(--bg); color: #f1f5f9; font-family: -apple-system, system-ui, sans-serif; }
+        .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 1rem; }
+        .input-box { background: #020617; border: 1px solid #334155; color: #fff; border-radius: 0.5rem; padding: 0.7rem; width: 100%; font-size: 16px; }
+        .btn { transition: all 0.2s; font-weight: 700; border-radius: 0.5rem; }
+        .btn:active { transform: scale(0.95); opacity: 0.8; }
+        .label-en { font-size: 10px; color: #64748b; text-transform: uppercase; display: block; margin-bottom: 2px; font-family: monospace; }
+        .history-card { transition: background 0.15s; }
+        .history-card:hover { background: #1e293b; }
+        #loader { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #020617; display: flex; justify-content: center; align-items: center; z-index: 999; font-weight: bold; }
+        .api-key-row { display: flex; gap: 0.5rem; align-items: center; }
+        .api-key-row input { flex: 1; }
+        .tag-btn { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; border: 1px solid #334155; background: #0f172a; color: #94a3b8; cursor: pointer; white-space: nowrap; }
+        .tag-btn.active { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
+        .ai-analysis-box { background: #020617; border: 1px solid #1e3a5f; border-radius: 0.75rem; padding: 1rem; margin-top: 1rem; }
+        .streaming-cursor::after { content: '▋'; animation: blink 1s infinite; }
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+        .checkbox-label { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+        .checkbox-label input[type=checkbox] { width: 14px; height: 14px; accent-color: #3b82f6; cursor: pointer; }
+
+        /* History Tab */
+        .hist-page { position: fixed; inset: 0; background: #020617; z-index: 100; overflow-y: auto; }
+        .hist-row { border-bottom: 1px solid #1e293b; transition: background 0.15s; }
+        .hist-row:hover { background: #0f172a; }
+
+        /* Detail Drawer */
+        .drawer-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 200; display: flex; justify-content: flex-end; }
+        .drawer { width: min(480px, 100vw); background: #0f172a; height: 100vh; overflow-y: auto; border-left: 1px solid #1e293b; animation: slideIn 0.2s ease; }
+        @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+
+        /* Confirm Modal */
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 300; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+        .modal { background: #0f172a; border: 1px solid #334155; border-radius: 1rem; padding: 1.5rem; max-width: 360px; width: 100%; }
+
+        /* Edit drawer textarea */
+        .edit-textarea { background: #020617; border: 1px solid #334155; color: #fff; border-radius: 0.5rem; padding: 0.6rem; width: 100%; font-size: 14px; resize: vertical; }
+    </style>
+</head>
+<body>
+    <div id="loader">LOADING TERMINAL...</div>
+
+    <div id="app" v-cloak>
+
+        <!-- ===== HISTORY FULL PAGE ===== -->
+        <div v-if="page === 'history'" class="hist-page p-4 md:p-8 max-w-5xl mx-auto">
+            <header class="flex justify-between items-center mb-6">
+                <div>
+                    <h1 class="text-2xl font-black italic tracking-tighter">PR <span class="text-blue-500">PRO</span></h1>
+                    <p class="text-[10px] text-slate-500 uppercase tracking-widest mt-1">全部历史记录 · {{ history.length }} 条</p>
+                </div>
+                <button @click="page = 'main'" class="btn bg-slate-800 px-4 py-2 text-xs text-slate-300">← 返回</button>
+            </header>
+
+            <div v-if="history.length === 0" class="text-center text-slate-600 py-24 text-sm">暂无历史记录</div>
+
+            <div v-else class="card overflow-hidden">
+                <!-- Table Header -->
+                <div class="grid text-[9px] font-black text-slate-600 uppercase tracking-widest px-4 py-2 border-b border-slate-800" style="grid-template-columns: 2fr 1fr 1fr 1.5fr 1fr 1fr">
+                    <span>股票</span><span>PR 分</span><span>ROE</span><span>PE / PB</span><span>风险</span><span class="text-right">操作</span>
+                </div>
+                <div v-for="(h, idx) in history" :key="h.id" class="hist-row grid items-center px-4 py-3 cursor-pointer" style="grid-template-columns: 2fr 1fr 1fr 1.5fr 1fr 1fr" @click="openDetail(h)">
+                    <div>
+                        <p class="text-sm font-black">{{ h.symbol }}</p>
+                        <p class="text-[9px] text-slate-600">{{ h.date }}</p>
+                        <span v-if="h.aiAnalysis" class="text-[8px] font-bold text-blue-400 bg-blue-400/10 px-1 py-0.5 rounded">AI ✦</span>
+                        <span v-if="h.note" class="text-[8px] font-bold text-amber-400 bg-amber-400/10 px-1 py-0.5 rounded ml-1">备注</span>
+                    </div>
+                    <span class="text-sm font-bold text-blue-400">{{ h.pr }}</span>
+                    <span class="text-xs text-slate-300">{{ h.form?.roe }}%</span>
+                    <span class="text-xs text-slate-400">{{ h.form?.pe }} / {{ h.form?.pb }}</span>
+                    <span class="text-xs" :class="h.lights > 0 ? 'text-red-400' : 'text-slate-600'">{{ h.lights > 0 ? h.lights + ' 🚨' : '—' }}</span>
+                    <div class="flex gap-2 justify-end" @click.stop>
+                        <button @click="openEdit(h, idx)" class="tag-btn text-amber-400 border-amber-400/30">编辑</button>
+                        <button @click="confirmDelete(idx)" class="tag-btn text-red-400 border-red-400/30">删除</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== MAIN PAGE ===== -->
+        <div v-if="page === 'main'" class="min-h-screen p-4 md:p-8 max-w-5xl mx-auto">
+            <!-- 顶部导航 -->
+            <header class="flex justify-between items-center mb-6">
+                <div>
+                    <h1 class="text-2xl font-black italic tracking-tighter">PR <span class="text-blue-500">PRO</span></h1>
+                </div>
+                <div class="flex gap-2 bg-slate-900 p-1 rounded-lg border border-slate-800">
+                    <button @click="lang = lang === 'zh' ? 'en' : 'zh'" class="text-[10px] font-bold px-2 py-1 uppercase">{{ lang === 'zh' ? 'EN' : '中文' }}</button>
+                    <button @click="mode = 'ai'" :class="mode === 'ai' ? 'bg-blue-600' : ''" class="text-[10px] font-bold px-2 py-1 rounded">AI</button>
+                    <button @click="mode = 'manual'" :class="mode === 'manual' ? 'bg-blue-600' : ''" class="text-[10px] font-bold px-2 py-1 rounded">MANUAL</button>
+                </div>
+            </header>
+
+            <!-- AI 模式面板 -->
+            <section v-if="mode === 'ai'" class="mb-6 card p-4 space-y-3 border-emerald-500/30">
+                <div class="flex justify-between items-center">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase">AI Bridge (JSON Mode)</span>
+                    <button @click="copyPrompt" class="text-[10px] font-bold text-emerald-400 underline uppercase">复制 AI 指令</button>
+                </div>
+                <textarea v-model="aiJson" @input="handleAiPaste" placeholder="粘贴 AI 生成的 JSON..." class="input-box h-24 text-xs font-mono"></textarea>
+            </section>
+
+            <!-- API Key 管理面板 -->
+            <section class="mb-6 card p-4 space-y-3">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">API Keys (Local Saved)</span>
+                    <button @click="showApiPanel = !showApiPanel" class="text-[10px] text-slate-400 underline uppercase">{{ showApiPanel ? '收起' : '展开' }}</button>
+                </div>
+                <div v-if="showApiPanel" class="space-y-3">
+                    <div v-for="k in apiKeyDefs" :key="k.id" class="api-key-row">
+                        <span class="text-[10px] font-mono text-slate-500 w-24 shrink-0">{{ k.label }}</span>
+                        <input :type="showKeys[k.id] ? 'text' : 'password'" v-model="apiKeys[k.id]" :placeholder="k.placeholder" class="input-box text-xs" @change="saveApiKeys">
+                        <button @click="showKeys[k.id] = !showKeys[k.id]" class="tag-btn">{{ showKeys[k.id] ? 'HIDE' : 'SHOW' }}</button>
+                    </div>
+                </div>
+                <!-- AI 财务分析选择器 -->
+                <div v-if="results" class="pt-3 border-t border-slate-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label class="checkbox-label">
+                            <input type="checkbox" v-model="enableAiAnalysis">
+                            <span class="text-emerald-400">{{ lang === 'zh' ? '启用 AI 财务分析' : 'Enable AI Financial Analysis' }}</span>
+                        </label>
+                        <div v-if="enableAiAnalysis" class="flex gap-1">
+                            <button v-for="p in aiProviders" :key="p.id" @click="selectedProvider = p.id" :class="selectedProvider === p.id ? 'active' : ''" class="tag-btn">{{ p.label }}</button>
+                        </div>
+                    </div>
+                    <div v-if="enableAiAnalysis" class="flex gap-2">
+                        <select v-model="aiAnalysisLang" class="input-box text-xs py-2" style="max-width:120px">
+                            <option value="zh">中文分析</option>
+                            <option value="en">English</option>
+                        </select>
+                        <button @click="runAiAnalysis" :disabled="aiAnalysisLoading" class="btn bg-emerald-700 hover:bg-emerald-600 px-4 py-2 text-xs w-full">
+                            {{ aiAnalysisLoading ? (lang==='zh'?'分析中...':'Analysing...') : (lang==='zh'?'▶ 运行 AI 财务分析':'▶ Run AI Analysis') }}
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- 输入区 -->
+                <div class="lg:col-span-2 space-y-6">
+                    <div class="card p-5">
+                        <div class="flex gap-2 mb-6 bg-slate-950 p-1 rounded-lg">
+                            <button @click="calcMode = 'PE'" :class="calcMode === 'PE' ? 'bg-slate-800 text-blue-400' : 'text-slate-600'" class="flex-1 py-2 text-[10px] font-bold uppercase">PE Model</button>
+                            <button @click="calcMode = 'PB'" :class="calcMode === 'PB' ? 'bg-slate-800 text-blue-400' : 'text-slate-600'" class="flex-1 py-2 text-[10px] font-bold uppercase">PB Model</button>
+                        </div>
+                        <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+                            <div v-for="f in mainFields" :key="f.key">
+                                <label class="label-en">{{ f.en }}</label>
+                                <label class="text-[11px] font-bold text-slate-400 block mb-1">{{ lang === 'zh' ? f.zh : f.en_s }}</label>
+                                <input v-model="form[f.key]" class="input-box" :placeholder="f.ph">
+                            </div>
+                        </div>
+                        <div class="mt-8 pt-6 border-t border-slate-800">
+                            <h3 class="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-4">Risk Red Lights (Optional)</h3>
+                            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                <div v-for="f in advFields" :key="f.key">
+                                    <label class="label-en">{{ f.en }}</label>
+                                    <label class="text-[10px] font-bold text-slate-500 block mb-1">{{ lang === 'zh' ? f.zh : f.en_s }}</label>
+                                    <input v-model="form[f.key]" type="number" class="input-box py-2 text-sm">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 红灯显示 -->
+                    <div v-if="results && results.lights.length" class="space-y-3">
+                        <div v-for="l in results.lights" :key="l.id" :class="l.isRed ? 'border-red-500/50 bg-red-500/10 text-red-400' : 'border-orange-500/50 bg-orange-500/10 text-orange-400'" class="p-4 rounded-xl border flex items-center gap-4">
+                            <span class="text-xl">{{ l.isRed ? '🚨' : '⚠️' }}</span>
+                            <div class="text-[11px]">
+                                <p class="font-bold uppercase">{{ lang === 'zh' ? l.title : l.title_en }}</p>
+                                <p class="opacity-80">{{ lang === 'zh' ? l.desc : l.desc_en }}</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- AI 分析结果 -->
+                    <div v-if="aiAnalysisResult || aiAnalysisLoading" class="ai-analysis-box">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="text-[10px] font-black text-blue-400 uppercase tracking-widest">AI 财务分析</span>
+                            <span class="text-[9px] text-slate-500">{{ selectedProviderLabel }}</span>
+                            <button v-if="aiAnalysisResult && !aiAnalysisLoading" @click="aiAnalysisResult=''" class="ml-auto text-[9px] text-slate-600 underline">清除</button>
+                        </div>
+                        <div v-if="aiAnalysisLoading && !aiAnalysisResult" class="text-xs text-slate-400 streaming-cursor">分析中</div>
+                        <div class="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap" :class="aiAnalysisLoading ? 'streaming-cursor' : ''">{{ aiAnalysisResult }}</div>
+                    </div>
+                    <div v-if="aiAnalysisError" class="p-3 rounded-xl border border-red-500/40 bg-red-500/10 text-red-400 text-xs">{{ aiAnalysisError }}</div>
+                </div>
+
+                <!-- 结果区 -->
+                <div class="space-y-6">
+                    <div class="card p-8 text-center border-t-4 border-blue-500">
+                        <div v-if="results">
+                            <p class="text-[10px] font-bold text-slate-500 uppercase mb-2">PR Score</p>
+                            <h2 :class="results.level.color" class="text-7xl font-black tracking-tighter mb-1">{{ results.pr }}</h2>
+                            <p :class="results.level.color" class="text-sm font-black uppercase mb-2">{{ lang === 'zh' ? results.level.label : results.level.en }}</p>
+                            <p class="text-[10px] text-slate-600">{{ calcMode }} Model · {{ form.industry }}</p>
+                        </div>
+                        <div v-else class="text-slate-700 text-sm">请输入 ROE 及估值数据</div>
+                    </div>
+
+                    <div v-if="results" class="card p-4 space-y-2">
+                        <p class="text-[10px] font-bold text-slate-500 uppercase">Sensitivity</p>
+                        <div class="flex justify-between text-sm">
+                            <span class="text-slate-500 text-xs">悲观 -30%</span>
+                            <span class="font-bold text-red-400">{{ results.sens.pess }}</span>
+                        </div>
+                        <div class="flex justify-between text-sm">
+                            <span class="text-slate-500 text-xs">乐观 +30%</span>
+                            <span class="font-bold text-emerald-400">{{ results.sens.opti }}</span>
+                        </div>
+                    </div>
+
+                    <!-- History 侧边卡片 -->
+                    <div class="card p-4">
+                        <div class="flex justify-between items-center mb-3">
+                            <p class="text-[10px] font-bold text-slate-500 uppercase">History</p>
+                            <div class="flex gap-2">
+                                <button @click="saveHistory" class="text-[10px] font-bold text-blue-400 underline">SAVE</button>
+                                <button @click="page = 'history'" class="text-[10px] font-bold text-slate-400 underline">查看全部 →</button>
+                            </div>
+                        </div>
+                        <div v-if="history.length === 0" class="text-[10px] text-slate-700 py-2">暂无记录</div>
+                        <div v-for="h in history.slice(0,5)" :key="h.id" @click="loadHistory(h)" class="history-card flex justify-between items-center py-2 border-b border-slate-800 cursor-pointer rounded px-1">
+                            <div>
+                                <p class="text-xs font-bold">{{ h.symbol }}</p>
+                                <p class="text-[9px] text-slate-600">{{ h.date }}</p>
+                                <span v-if="h.aiAnalysis" class="text-[8px] font-bold text-blue-400">AI ✦</span>
+                            </div>
+                            <div class="text-right">
+                                <p class="text-xs font-bold text-blue-400">{{ h.pr }}</p>
+                                <p v-if="h.lights" class="text-[9px] text-red-400">{{ h.lights }} 🚨</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== DETAIL DRAWER ===== -->
+        <div v-if="detailItem" class="drawer-overlay" @click.self="detailItem = null">
+            <div class="drawer p-6">
+                <div class="flex justify-between items-start mb-6">
+                    <div>
+                        <h2 class="text-2xl font-black">{{ detailItem.symbol }}</h2>
+                        <p class="text-[10px] text-slate-500">{{ detailItem.date }} · {{ detailItem.form?.industry }}</p>
+                    </div>
+                    <button @click="detailItem = null" class="text-slate-500 text-xl leading-none">✕</button>
+                </div>
+
+                <!-- PR Score -->
+                <div class="text-center py-4 mb-4 bg-slate-950 rounded-xl">
+                    <p class="text-[9px] text-slate-600 uppercase mb-1">PR Score</p>
+                    <p class="text-5xl font-black text-blue-400">{{ detailItem.pr }}</p>
+                    <p v-if="detailItem.lights" class="text-[10px] text-red-400 mt-1">{{ detailItem.lights }} 风险红灯</p>
+                </div>
+
+                <!-- 财务数据 -->
+                <div class="space-y-2 mb-6">
+                    <p class="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-3">财务数据</p>
+                    <div class="grid grid-cols-2 gap-2 text-xs">
+                        <div v-for="f in [...mainFields, ...advFields]" :key="f.key" class="flex justify-between py-1 border-b border-slate-800">
+                            <span class="text-slate-500">{{ f.zh }}</span>
+                            <span class="font-mono text-slate-200">{{ detailItem.form?.[f.key] || '—' }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 备注 -->
+                <div v-if="detailItem.note" class="mb-6 p-3 bg-amber-400/5 border border-amber-400/20 rounded-lg">
+                    <p class="text-[9px] text-amber-400 uppercase font-bold mb-1">备注</p>
+                    <p class="text-xs text-slate-300 whitespace-pre-wrap">{{ detailItem.note }}</p>
+                </div>
+
+                <!-- AI 分析回看 -->
+                <div v-if="detailItem.aiAnalysis" class="ai-analysis-box">
+                    <p class="text-[9px] font-black text-blue-400 uppercase tracking-widest mb-3">AI 财务分析 · {{ detailItem.aiProvider || '' }}</p>
+                    <p class="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{{ detailItem.aiAnalysis }}</p>
+                </div>
+                <div v-else class="p-3 rounded-lg border border-slate-800 text-[10px] text-slate-600 text-center">此记录无 AI 分析内容</div>
+
+                <!-- 底部操作 -->
+                <div class="flex gap-3 mt-6">
+                    <button @click="loadHistory(detailItem); detailItem = null; page = 'main'" class="btn flex-1 bg-blue-700 py-2 text-xs">载入数据</button>
+                    <button @click="openEdit(detailItem, history.findIndex(x=>x.id===detailItem.id))" class="btn flex-1 bg-slate-700 py-2 text-xs">编辑备注</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== EDIT DRAWER ===== -->
+        <div v-if="editItem" class="drawer-overlay" @click.self="editItem = null">
+            <div class="drawer p-6">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-lg font-black">编辑 · {{ editItem.symbol }}</h2>
+                    <button @click="editItem = null" class="text-slate-500 text-xl">✕</button>
+                </div>
+                <div class="space-y-4">
+                    <div>
+                        <label class="label-en mb-2">股票代码 Symbol</label>
+                        <input v-model="editForm.symbol" class="input-box text-sm">
+                    </div>
+                    <div>
+                        <label class="label-en mb-2">备注 Note</label>
+                        <textarea v-model="editForm.note" rows="4" class="edit-textarea" placeholder="输入备注，例如分析时的市场背景、操作决策..."></textarea>
+                    </div>
+                    <div>
+                        <label class="label-en mb-2">记录日期 Date</label>
+                        <input v-model="editForm.date" class="input-box text-sm">
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button @click="editItem = null" class="btn flex-1 bg-slate-800 py-2 text-xs text-slate-400">取消</button>
+                    <button @click="saveEdit" class="btn flex-1 bg-blue-700 py-2 text-xs">保存修改</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== DELETE CONFIRM MODAL ===== -->
+        <div v-if="deleteIdx !== null" class="modal-overlay">
+            <div class="modal">
+                <p class="text-[9px] font-black text-red-400 uppercase tracking-widest mb-2">⚠ 确认删除</p>
+                <p class="text-sm font-bold mb-1">{{ history[deleteIdx]?.symbol }} · {{ history[deleteIdx]?.date }}</p>
+                <p class="text-xs text-slate-500 mb-6 leading-relaxed">删除后无法恢复，该条历史记录及 AI 分析内容将永久消失。</p>
+                <div class="flex gap-3">
+                    <button @click="deleteIdx = null" class="btn flex-1 bg-slate-800 py-2 text-xs text-slate-300">取消</button>
+                    <button @click="doDelete" class="btn flex-1 bg-red-700 py-2 text-xs text-white">确认删除</button>
+                </div>
+            </div>
+        </div>
+
+    </div><!-- #app -->
+
+    <script>
+        window.onload = () => { document.getElementById('loader').style.display = 'none'; };
+        const { createApp, ref, reactive, computed, watchEffect } = Vue;
+
+        const mainFields = [
+            { key: 'symbol', zh: '股票代码', en_s: 'Symbol', en: 'Ticker Symbol', ph: 'TSLA' },
+            { key: 'roe', zh: 'ROE %', en_s: 'ROE', en: 'Return on Equity %', ph: '27.29' },
+            { key: 'pe', zh: 'PE 比例', en_s: 'PE Ratio', en: 'PE Ratio (TTM)', ph: '25.0' },
+            { key: 'pb', zh: 'PB 比例', en_s: 'PB Ratio', en: 'Price to Book Value', ph: '5.0' },
+            { key: 'payoutRatio', zh: '股利支付率 %', en_s: 'Payout', en: 'Payout Ratio %', ph: '50' },
+            { key: 'industry', zh: '行业名称', en_s: 'Industry', en: 'Sector / Industry', ph: 'Auto' }
+        ];
+        const advFields = [
+            { key: 'totalAssets', zh: '总资产', en_s: 'Assets', en: 'Total Assets' },
+            { key: 'totalLiabilities', zh: '总负债', en_s: 'Liab.', en: 'Total Liabilities Net Minority' },
+            { key: 'operatingIncome', zh: '营业利润', en_s: 'Op. Inc', en: 'Operating Income' },
+            { key: 'netIncome', zh: '净利润', en_s: 'Net Inc', en: 'Net Income Common' },
+            { key: 'goodwill', zh: '商誉', en_s: 'Goodwill', en: 'Goodwill' },
+            { key: 'inventory', zh: '存货', en_s: 'Inv.', en: 'Inventory' },
+            { key: 'impairment', zh: '资产减值', en_s: 'Impairment', en: 'Impairment of Capital Assets' },
+            { key: 'ocf', zh: '经营现金流', en_s: 'OCF', en: 'Operating Cash Flow' }
+        ];
+        const apiKeyDefs = [
+            { id: 'claude', label: 'Claude API', placeholder: 'sk-ant-...' },
+            { id: 'openai', label: 'OpenAI API', placeholder: 'sk-...' },
+            { id: 'gemini', label: 'Gemini API', placeholder: 'AIza...' },
+            { id: 'fmp', label: 'FMP API', placeholder: 'FMP key...' },
+        ];
+        const aiProviders = [
+            { id: 'claude', label: 'Claude' },
+            { id: 'openai', label: 'OpenAI' },
+            { id: 'gemini', label: 'Gemini' },
+        ];
+        function loadStoredApiKeys() { try { return JSON.parse(localStorage.getItem('pr_api_keys_v2') || '{}'); } catch { return {}; } }
+        function migrateHistory(arr) {
+            // Ensure every record has an id
+            return arr.map((h, i) => h.id ? h : { ...h, id: Date.now() + i });
+        }
+
+        createApp({
+            setup() {
+                const lang = ref('zh');
+                const mode = ref('manual');
+                const calcMode = ref('PE');
+                const page = ref('main'); // 'main' | 'history'
+                const aiJson = ref('');
+                const loading = ref(false);
+                const history = ref(migrateHistory(JSON.parse(localStorage.getItem('pr_hist_v5') || '[]')));
+                const showApiPanel = ref(false);
+                const enableAiAnalysis = ref(false);
+                const selectedProvider = ref('claude');
+                const aiAnalysisLang = ref('zh');
+                const aiAnalysisResult = ref('');
+                const aiAnalysisLoading = ref(false);
+                const aiAnalysisError = ref('');
+                const showKeys = reactive({ claude: false, openai: false, gemini: false, fmp: false });
+                const apiKeys = reactive(loadStoredApiKeys());
+
+                // History UI state
+                const detailItem = ref(null);
+                const editItem = ref(null);
+                const editIdx = ref(null);
+                const editForm = reactive({ symbol: '', note: '', date: '' });
+                const deleteIdx = ref(null);
+
+                const form = reactive({ symbol: '', roe: '', pe: '', pb: '', payoutRatio: '', industry: '', totalAssets: '', totalLiabilities: '', operatingIncome: '', netIncome: '', goodwill: '', inventory: '', impairment: '', ocf: '' });
+
+                const saveApiKeys = () => localStorage.setItem('pr_api_keys_v2', JSON.stringify({...apiKeys}));
+                const selectedProviderLabel = computed(() => aiProviders.find(p => p.id === selectedProvider.value)?.label || '');
+
+                const results = computed(() => {
+                    const r = parseFloat(form.roe), p = parseFloat(form.pe), b = parseFloat(form.pb), pay = form.payoutRatio === '' ? 50 : parseFloat(form.payoutRatio);
+                    if (isNaN(r) || (calcMode.value === 'PE' && isNaN(p)) || (calcMode.value === 'PB' && isNaN(b))) return null;
+                    let N = 1;
+                    if (pay >= 50 || pay <= 0) N = 1; else if (pay <= 25) N = 2; else N = 50 / pay;
+                    let pr = calcMode.value === 'PE' ? (N * p / r) : (N * b / (r * r) * 100);
+                    const lights = [];
+                    const ta = parseFloat(form.totalAssets), tl = parseFloat(form.totalLiabilities), oi = parseFloat(form.operatingIncome), ni = parseFloat(form.netIncome);
+                    if (tl / ta > 0.7 && !/Bank|Finance|银行|金融/.test(form.industry)) lights.push({ id: 1, isRed: true, title: "高负债", title_en: "High Debt", desc: "负债率 > 70%", desc_en: "Liabilities > 70%" });
+                    if (/shipping|steel|coal|mining|oil|chemical|航运|钢铁|煤炭|石油/.test(form.industry?.toLowerCase())) lights.push({ id: 2, isRed: false, title: "周期风险", title_en: "Cycle Risk", desc: "行业具周期性", desc_en: "Cyclical industry" });
+                    if (oi / ni < 0.8) lights.push({ id: 3, isRed: true, title: "利润质量", title_en: "Profit Qual", desc: "核心利润 < 80%", desc_en: "Core Profit < 80%" });
+                    if ((parseFloat(form.goodwill) + parseFloat(form.inventory)) / ta > 0.15) lights.push({ id: 4, isRed: true, title: "资产虚高", title_en: "Asset Qual", desc: "商誉+存货 > 15%", desc_en: "Goodwill+Inv > 15%" });
+                    if (parseFloat(form.impairment) / ni > 0.1) lights.push({ id: 5, isRed: true, title: "减值风险", title_en: "Impairment", desc: "减值占比 > 10%", desc_en: "Impairment > 10%" });
+                    if (parseFloat(form.ocf) / ni < 0.8) lights.push({ id: 6, isRed: true, title: "利润含金量", title_en: "Cash Qual", desc: "现金净利比 < 0.8", desc_en: "OCF/NI < 0.8" });
+                    const calcSens = (f) => calcMode.value === 'PE' ? (N * p / (r * f)) : (N * b / Math.pow(r * f, 2) * 100);
+                    const lvls = [
+                        { m: 0, x: 0.4, label: "极度低估", en: "DEEP VALUE", color: "text-emerald-400" },
+                        { m: 0.4, x: 0.6, label: "巴菲特四折", en: "STRONG BUY", color: "text-green-400" },
+                        { m: 0.6, x: 0.8, label: "巴菲特六折", en: "UNDERVALUED", color: "text-lime-400" },
+                        { m: 0.8, x: 1.0, label: "合理偏低", en: "FAIR DISCOUNT", color: "text-blue-400" },
+                        { m: 1.0, x: 1.05, label: "合理估值", en: "FAIR VALUE", color: "text-slate-300" },
+                        { m: 1.05, x: 1.3, label: "偏高估值", en: "PREMIUM", color: "text-orange-400" },
+                        { m: 1.3, x: 99, label: "明显高估", en: "OVERVALUED", color: "text-red-400" }
+                    ];
+                    return { pr: pr.toFixed(3), level: lvls.find(l => pr >= l.m && pr < l.x) || lvls[6], lights, sens: { pess: calcSens(0.7).toFixed(3), opti: calcSens(1.3).toFixed(3) } };
+                });
+
+                // History actions
+                const openDetail = (h) => { detailItem.value = h; };
+                const openEdit = (h, idx) => {
+                    detailItem.value = null;
+                    editItem.value = h;
+                    editIdx.value = idx;
+                    editForm.symbol = h.symbol;
+                    editForm.note = h.note || '';
+                    editForm.date = h.date;
+                };
+                const saveEdit = () => {
+                    if (editIdx.value !== null) {
+                        history.value[editIdx.value] = { ...history.value[editIdx.value], symbol: editForm.symbol, note: editForm.note, date: editForm.date };
+                    }
+                    editItem.value = null;
+                };
+                const confirmDelete = (idx) => { deleteIdx.value = idx; };
+                const doDelete = () => {
+                    if (deleteIdx.value !== null) {
+                        history.value.splice(deleteIdx.value, 1);
+                        deleteIdx.value = null;
+                        // close detail if it was the deleted item
+                        detailItem.value = null;
+                    }
+                };
+
+                const buildAiAnalysisPrompt = () => {
+                    const d = form;
+                    const langInstr = aiAnalysisLang.value === 'zh' ? '请用中文回答。' : 'Please answer in English.';
+                    return `你是一名专业股票分析师。${langInstr}
+针对股票 ${d.symbol || '(未填写)'} ，根据以下财务数据进行 AI 财务分析：
+
+【财务数据】
+- ROE: ${d.roe}%
+- PE（TTM）: ${d.pe}
+- PB: ${d.pb}
+- 股息支付率: ${d.payoutRatio}%
+- 行业: ${d.industry}
+- 总资产: ${d.totalAssets}
+- 总负债: ${d.totalLiabilities}
+- 营业利润: ${d.operatingIncome}
+- 净利润: ${d.netIncome}
+- 商誉: ${d.goodwill}
+- 存货: ${d.inventory}
+- 资产减值: ${d.impairment}
+- 经营现金流（OCF）: ${d.ocf}
+
+请严格按以下三部分输出，不要添加额外内容：
+
+【消息验证】
+1. 判断真正驱动该股近期表现的主要因素（政策利好 / 行业催化 / 公司基本面 / 市场情绪）
+2. 按影响力排序，简要说明每项理由
+3. 判断催化类型：一日游 / 短期题材（1-4周）/ 中期逻辑（1-6月）
+输出：① 上涨/下跌原因排序  ② 持续性评分（10分制）  ③ 未来一周是否还有催化
+
+【财务质量验证】
+1. 利润质量：OCF/净利润比值
+2. 资产质量：商誉+存货占总资产比例
+3. 负债结构：总负债/总资产，结合行业判断
+4. 盈利能力：ROE结合PE/PB估值匹配度
+输出：① 财务质量综合评分（10分制）  ② 最大风险点  ③ 最强亮点
+
+【板块与行业验证】
+1. 行业（${d.industry}）当前市场热度与地位
+2. 公司在行业内竞争优势（结合ROE、利润率推断）
+3. 行业周期性与估值合理性
+输出：① 行业热度评估  ② 公司行业地位评分（10分制）  ③ 是否具备继续走强条件`;
+                };
+
+                const runAiAnalysis = async () => {
+                    aiAnalysisError.value = '';
+                    aiAnalysisResult.value = '';
+                    aiAnalysisLoading.value = true;
+                    const provider = selectedProvider.value;
+                    const key = apiKeys[provider];
+                    if (!key) { aiAnalysisError.value = `请先填写 ${selectedProviderLabel.value} API Key`; aiAnalysisLoading.value = false; return; }
+                    const prompt = buildAiAnalysisPrompt();
+                    try {
+                        if (provider === 'claude') {
+                            const resp = await fetch('https://api.anthropic.com/v1/messages', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+                                body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 1500, stream: true, messages: [{ role: 'user', content: prompt }] })
+                            });
+                            if (!resp.ok) { const e = await resp.json(); throw new Error(e.error?.message || resp.status); }
+                            const reader = resp.body.getReader(); const decoder = new TextDecoder();
+                            while (true) {
+                                const { done, value } = await reader.read(); if (done) break;
+                                for (const line of decoder.decode(value).split('\n')) {
+                                    if (line.startsWith('data: ')) { try { const d = JSON.parse(line.slice(6)); if (d.type === 'content_block_delta' && d.delta?.text) aiAnalysisResult.value += d.delta.text; } catch {} }
+                                }
+                            }
+                        } else if (provider === 'openai') {
+                            const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+                                method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
+                                body: JSON.stringify({ model: 'gpt-4o', max_tokens: 1500, stream: true, messages: [{ role: 'user', content: prompt }] })
+                            });
+                            if (!resp.ok) { const e = await resp.json(); throw new Error(e.error?.message || resp.status); }
+                            const reader = resp.body.getReader(); const decoder = new TextDecoder();
+                            while (true) {
+                                const { done, value } = await reader.read(); if (done) break;
+                                for (const line of decoder.decode(value).split('\n')) {
+                                    if (line.startsWith('data: ') && line !== 'data: [DONE]') { try { const d = JSON.parse(line.slice(6)); const t = d.choices?.[0]?.delta?.content; if (t) aiAnalysisResult.value += t; } catch {} }
+                                }
+                            }
+                        } else if (provider === 'gemini') {
+                            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse&key=${key}`, {
+                                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                            });
+                            if (!resp.ok) { const e = await resp.json(); throw new Error(e.error?.message || resp.status); }
+                            const reader = resp.body.getReader(); const decoder = new TextDecoder();
+                            while (true) {
+                                const { done, value } = await reader.read(); if (done) break;
+                                for (const line of decoder.decode(value).split('\n')) {
+                                    if (line.startsWith('data: ')) { try { const d = JSON.parse(line.slice(6)); const t = d.candidates?.[0]?.content?.parts?.[0]?.text; if (t) aiAnalysisResult.value += t; } catch {} }
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        aiAnalysisError.value = `❌ ${selectedProviderLabel.value} Error: ${e.message}`;
+                    } finally {
+                        aiAnalysisLoading.value = false;
+                    }
+                };
+
+                const copyPrompt = () => {
+                    const symbol = form.symbol || 'the stock';
+                    const p = `Please search and fill financial data for ${symbol} as JSON. Use the LATEST available annual report (FY) data from Yahoo Finance or official filings. All monetary values must be in RAW full numbers (e.g. 137806000000, NOT 137806 or 137.8B). ROE must be in percentage form (e.g. 4.9 for 4.9%, NOT 0.049). Industry must match Yahoo Finance's standard classification.\n\nReturn ONLY valid JSON, no explanation:\n{"symbol":"${symbol}","roe":0,"pe":0,"pb":0,"payoutRatio":0,"industry":"","totalAssets":0,"totalLiabilities":0,"operatingIncome":0,"netIncome":0,"goodwill":0,"inventory":0,"impairment":0,"ocf":0}\n\nField guide:\n- roe: TTM ROE % (4.9 means 4.9%)\n- pe: TTM P/E from Yahoo Finance\n- pb: TTM Price/Book from Yahoo Finance Statistics\n- payoutRatio: Dividend payout % (0 if no dividend)\n- industry: Yahoo Finance industry classification\n- totalAssets/totalLiabilities: Latest annual balance sheet, raw numbers\n- operatingIncome/netIncome: Latest annual income statement, raw numbers\n- goodwill: Balance sheet (0 if not listed)\n- inventory: Balance sheet\n- impairment: Asset impairment from income statement (0 if not separately disclosed)\n- ocf: Operating Cash Flow, latest annual, raw numbers`;
+                    const el = document.createElement('textarea'); el.value = p; document.body.appendChild(el); el.select(); document.execCommand('copy'); document.body.removeChild(el); alert("AI 指令已复制！");
+                };
+
+                const handleAiPaste = () => { try { const d = JSON.parse(aiJson.value); Object.assign(form, d); aiJson.value = ''; } catch(e){} };
+
+                const saveHistory = () => {
+                    if (!results.value) return;
+                    const entry = {
+                        id: Date.now(),
+                        symbol: form.symbol || 'N/A',
+                        pr: results.value.pr,
+                        date: new Date().toLocaleDateString(),
+                        lights: results.value.lights.length,
+                        form: {...form},
+                        aiAnalysis: aiAnalysisResult.value || null,
+                        aiProvider: aiAnalysisResult.value ? selectedProviderLabel.value : null,
+                        note: ''
+                    };
+                    history.value.unshift(entry);
+                };
+
+                const loadHistory = (h) => { Object.assign(form, h.form); aiAnalysisResult.value = ''; };
+
+                watchEffect(() => {
+                    localStorage.setItem('pr_hist_v5', JSON.stringify(history.value));
+                    localStorage.setItem('pr_api_keys_v2', JSON.stringify({...apiKeys}));
+                });
+
+                return {
+                    lang, mode, calcMode, page, aiJson, form, mainFields, advFields, results,
+                    copyPrompt, handleAiPaste, history, saveHistory, loadHistory, loading,
+                    showApiPanel, apiKeyDefs, apiKeys, showKeys, saveApiKeys,
+                    enableAiAnalysis, selectedProvider, aiProviders, aiAnalysisLang,
+                    aiAnalysisResult, aiAnalysisLoading, aiAnalysisError, runAiAnalysis, selectedProviderLabel,
+                    detailItem, editItem, editIdx, editForm, deleteIdx,
+                    openDetail, openEdit, saveEdit, confirmDelete, doDelete
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
